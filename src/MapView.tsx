@@ -122,7 +122,7 @@ export function MapView(p: { view: { lat: number; lon: number; z: number }; setV
       {p.pending && mark(p.pending.lat, p.pending.lon, '#ffffff', 'new', false, '_')}
       <div className="zoom mapbtn"><button onClick={() => zoomAt(size.w / 2, size.h / 2, 1)}>+</button><button onClick={() => zoomAt(size.w / 2, size.h / 2, -1)}>−</button></div>
       {err && <div className="maperr">{err}</div>}
-      <div className="attr">{source === 'google' ? 'Imagery © Google' : source === 'osm' ? '© OpenStreetMap contributors' : source === 'custom' ? 'Imagery: your tile service' : 'Imagery: Esri, Maxar, Earthstar Geographics, and the GIS User Community'}</div>
+      <div className="attr">{source === 'google' ? 'Imagery © Google' : source === 'osm' ? '© OpenStreetMap contributors' : source === 'custom' ? 'Imagery: your tile service' : 'Imagery: Esri, Maxar, Earthstar Geographics, and the GIS User Community'}{p.rings.length > 0 ? ' · Boundaries: Vicmap © State of Victoria, or your layer' : ''}</div>
     </div>
   );
 }
