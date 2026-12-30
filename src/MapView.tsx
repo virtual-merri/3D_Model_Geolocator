@@ -1,9 +1,10 @@
 import React, { useEffect, useRef, useState } from 'react';
 import { mercX, mercY, mercLat, mercLon } from './geo';
+import { greyMap, Grey } from './grey';
 
 export interface Marker { id: string; lat: number; lon: number; color: string; check: boolean }
 export interface Overlay { img: HTMLCanvasElement; corners: [number, number][] /* lat,lon of image TL, TR, BL */ }
-export type Basemap = 'esri' | 'google' | 'osm' | 'custom' | 'none';
+export type Basemap = 'esri' | 'google' | 'osm' | 'custom' | 'grey' | 'none';
 export type Ring = [number, number][]; // lat, lon
 
 export function MapView(p: { view: { lat: number; lon: number; z: number }; setView: (v: { lat: number; lon: number; z: number }) => void; basemap: Basemap; googleKey: string; markers: Marker[]; pending: { lat: number; lon: number } | null; overlay: Overlay | null; opacity: number; onClick: (lat: number, lon: number) => void; picking: boolean; tileUrl: string; rings: Ring[]; footprint: Ring | null; handle: [number, number] | null; onDrag: (kind: 'move' | 'rotate', from: [number, number], to: [number, number], done: boolean) => void }) {
@@ -13,6 +14,17 @@ export function MapView(p: { view: { lat: number; lon: number; z: number }; setV
   const [err, setErr] = useState('');
   const cache = useRef(new Map<string, HTMLImageElement>());
   const state = useRef(p.view); state.current = p.view;
+  const under = useRef<HTMLDivElement>(null), grey = useRef<Grey | null>(null);
+  const [greyReady, setGreyReady] = useState(0);
+  useEffect(() => {
+    if (p.basemap !== 'grey') return;
+    let gone = false;
+    greyMap(under.current!, () => !gone && setErr('The grey basemap could not be fully loaded. Check the internet connection.'))
+      .then(g => { if (gone) g.remove(); else { grey.current = g; setGreyReady(n => n + 1); } })
+      .catch(e => !gone && setErr(`The grey basemap did not load (${e.message}).`));
+    return () => { gone = true; grey.current?.remove(); grey.current = null; };
+  }, [p.basemap]);
+  useEffect(() => { grey.current?.set(p.view.lat, p.view.lon, p.view.z); }, [p.view, size, greyReady]);
 
   useEffect(() => { const o = new ResizeObserver(() => host.current && setSize({ w: host.current.clientWidth, h: host.current.clientHeight })); o.observe(host.current!); return () => o.disconnect(); }, []);
   useEffect(() => {
@@ -26,13 +38,13 @@ export function MapView(p: { view: { lat: number; lon: number; z: number }; setV
   }, [p.basemap, p.googleKey]);
 
   const custom = p.tileUrl.trim().replace(/\/+$/, '');
-  const source = p.basemap === 'none' ? 'none' : p.basemap === 'google' && google ? 'google' : p.basemap === 'osm' ? 'osm' : p.basemap === 'custom' && /^https:\/\/.+\/MapServer$/i.test(custom) ? 'custom' : 'esri';
+  const source = p.basemap === 'none' || p.basemap === 'grey' ? p.basemap : p.basemap === 'google' && google ? 'google' : p.basemap === 'osm' ? 'osm' : p.basemap === 'custom' && /^https:\/\/.+\/MapServer$/i.test(custom) ? 'custom' : 'esri';
   const toPx = (lat: number, lon: number) => { const v = state.current; return [mercX(lon, v.z) - mercX(v.lon, v.z) + size.w / 2, mercY(lat, v.z) - mercY(v.lat, v.z) + size.h / 2]; };
 
   useEffect(() => {
     const v = p.view, maxNative = source === 'google' ? 21 : 19, tz = Math.max(2, Math.min(maxNative, Math.round(v.z))), k = 2 ** (v.z - tz);
     const cx = mercX(v.lon, tz), cy = mercY(v.lat, tz), n = 2 ** tz, keep = new Set<string>();
-    if (source !== 'none') for (let x = Math.floor((cx - size.w / 2 / k) / 256); x <= Math.floor((cx + size.w / 2 / k) / 256); x++)
+    if (source !== 'none' && source !== 'grey') for (let x = Math.floor((cx - size.w / 2 / k) / 256); x <= Math.floor((cx + size.w / 2 / k) / 256); x++)
       for (let y = Math.floor((cy - size.h / 2 / k) / 256); y <= Math.floor((cy + size.h / 2 / k) / 256); y++) {
         if (y < 0 || y >= n) continue;
         const xx = ((x % n) + n) % n, key = `${source}/${source === 'custom' ? custom : ''}/${tz}/${x}/${y}`; keep.add(key);
@@ -60,16 +72,18 @@ export function MapView(p: { view: { lat: number; lon: number; z: number }; setV
       g.drawImage(p.overlay.img, 0, 0); g.restore();
     }
     const path = (r: Ring) => { g.beginPath(); r.forEach(([a, b], i) => { const [x, y] = toPx(a, b); i ? g.lineTo(x, y) : g.moveTo(x, y); }); g.closePath(); };
-    g.strokeStyle = '#ffe45c'; g.lineWidth = 1.2; for (const r of p.rings) { path(r); g.stroke(); }
+    const light = p.basemap === 'grey';
+    g.strokeStyle = light ? '#b4530a' : '#ffe45c'; g.lineWidth = 1.2; for (const r of p.rings) { path(r); g.stroke(); }
     if (p.footprint) {
-      g.strokeStyle = '#35d6ff'; g.lineWidth = 2; path(p.footprint); g.stroke();
+      const accent = light ? '#0567c9' : '#35d6ff';
+      g.strokeStyle = accent; g.lineWidth = 2; path(p.footprint); g.stroke();
       if (p.handle) {
         const c = p.footprint.map(([a, b]) => toPx(a, b)), cx = c.reduce((s, q) => s + q[0], 0) / c.length, cy = c.reduce((s, q) => s + q[1], 0) / c.length, [hx, hy] = toPx(...p.handle);
         g.beginPath(); g.moveTo(cx, cy); g.lineTo(hx, hy); g.stroke();
-        g.beginPath(); g.arc(hx, hy, 7, 0, Math.PI * 2); g.fillStyle = '#35d6ff'; g.fill();
+        g.beginPath(); g.arc(hx, hy, 7, 0, Math.PI * 2); g.fillStyle = accent; g.fill();
       }
     }
-  }, [p.view, size, p.overlay, p.opacity, p.rings, p.footprint, p.handle]);
+  }, [p.view, size, p.overlay, p.opacity, p.rings, p.footprint, p.handle, p.basemap]);
 
   const zoomAt = (mx: number, my: number, dz: number) => {
     const v = state.current, z = Math.max(3, Math.min(22, v.z + dz));
@@ -116,13 +130,14 @@ export function MapView(p: { view: { lat: number; lon: number; z: number }; setV
   const mark = (lat: number, lon: number, color: string, label: string, check: boolean, key: string) => { const [x, y] = toPx(lat, lon); return <div key={key} className={'pin' + (check ? ' check' : '')} style={{ left: x, top: y, borderColor: color }}><span style={{ background: color }}>{label}</span></div>; };
   return (
     <div ref={host} className={'map' + (p.picking ? ' picking' : '')} onPointerDown={down}>
+      {p.basemap === 'grey' && <div ref={under} className="under" />}
       <div ref={tiles} />
       <canvas ref={canvas} />
       {p.markers.map(m => mark(m.lat, m.lon, m.color, m.id, m.check, m.id))}
       {p.pending && mark(p.pending.lat, p.pending.lon, '#ffffff', 'new', false, '_')}
       <div className="zoom mapbtn"><button onClick={() => zoomAt(size.w / 2, size.h / 2, 1)}>+</button><button onClick={() => zoomAt(size.w / 2, size.h / 2, -1)}>−</button></div>
       {err && <div className="maperr">{err}</div>}
-      <div className="attr">{source === 'none' ? 'No basemap' : source === 'google' ? 'Imagery © Google' : source === 'osm' ? '© OpenStreetMap contributors' : source === 'custom' ? 'Imagery: your tile service' : 'Imagery: Esri, Maxar, Earthstar Geographics, and the GIS User Community'}{p.rings.length > 0 ? ' · Boundaries: Vicmap © State of Victoria, or your layer' : ''}</div>
+      <div className="attr">{source === 'grey' ? 'OpenFreeMap © OpenMapTiles, data from OpenStreetMap' : source === 'none' ? 'No basemap' : source === 'google' ? 'Imagery © Google' : source === 'osm' ? '© OpenStreetMap contributors' : source === 'custom' ? 'Imagery: your tile service' : 'Imagery: Esri, Maxar, Earthstar Geographics, and the GIS User Community'}{p.rings.length > 0 ? ' · Boundaries: Vicmap © State of Victoria, or your layer' : ''}</div>
     </div>
   );
 }

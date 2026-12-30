@@ -13,7 +13,11 @@ Taken from the public web scene `c71ad5b695274ab2b74b06e705f3ea57`; only two thi
 - **Property boundaries**: its Vicmap Property layer, with the scene's council filter. Refreshed from the scene each time the app opens.
 - **Terrain**: its *DTM July 2023* (50 cm) elevation layer, or Esri World Terrain where the DTM has no data.
 
-The aerial is Esri World Imagery and can be switched to **No basemap**.
+The aerial is Esri World Imagery. The basemap list also has a **Grey vector** map (OpenFreeMap Positron,
+OpenStreetMap data) and **No basemap**.
+
+**Address search** above the map uses Vicmap Address. Pick a result to fly there; with a model loaded,
+**Bring model here** moves the building to the middle of the view.
 
 ## Workflow
 
@@ -56,6 +60,7 @@ calculation within 2 mm, including after rounding the `.dae` to single precision
 - Heights come from the terrain or what you type; no datum or geoid conversion. The DTM is assumed to be AHD.
 - The scene's terrain and boundaries **have not been tested live from the development environment**.
   The terrain also needs Esri's JavaScript library, loaded from `js.arcgis.com` when first used.
+- Address search and the grey basemap **have not been tested live from the development environment**.
 - The map is flat (2D); terrain is used for the ground level only.
 - The `.dae` is not georeferenced by itself; the offsets must be entered on import.
 - FBX 7.x (2011 or newer). Curves, NURBS, animation and skinning are ignored.
@@ -66,4 +71,4 @@ calculation within 2 mm, including after rounding the `.dae` to single precision
 
 `node build.mjs` rebuilds (needs `esbuild`, `react`, `react-dom`). `node release.mjs [version]` archives the
 current app, raises the build number, sets the date and rebuilds.
-Tests: `python3 tests/make_samples.py && node tests/e2e.mjs && python3 tests/check.py && node tests/flow.mjs && node tests/terrain.mjs && python3 tests/details.py`
+Tests: `python3 tests/make_samples.py && node tests/e2e.mjs && python3 tests/check.py && node tests/flow.mjs && node tests/terrain.mjs && node tests/search.mjs && python3 tests/details.py`

@@ -9,6 +9,7 @@ import { parse3ds } from './tds';
 import { parseDae } from './dae';
 import { Camera, Renderer, basis, matrix, screen, pick, planImage } from './renderer';
 import { MapView, Basemap, Overlay, Ring } from './MapView';
+import { AddressBox } from './AddressBox';
 import { boundaries, DEFAULT_BOUNDARIES } from './boundaries';
 import { BaseData, FALLBACK, loadScene } from './scene';
 import { Ground, groundAt } from './terrain';
@@ -42,6 +43,7 @@ function App() {
   const [autoGround, setAutoGround] = useState(true);
   const [terrain, setTerrain] = useState<{ key: string; hit: Ground | null; error: string } | null>(null);
   const [retry, setRetry] = useState(0);
+  const [found, setFound] = useState<{ lat: number; lon: number } | null>(null);
   const [base, setBase] = useState<BaseData | null>(null);
   const [points, setPoints] = useState<Point[]>([]);
   const [picking, setPicking] = useState<{ id: number; step: 'model' | 'map' } | null>(null);
@@ -289,10 +291,11 @@ function App() {
             <div className="info">{model.name} · {model.triangles.toLocaleString('en-AU')} triangles · {model.size.map(v => v.toFixed(1)).join(' × ')} m</div></>}
         </div>
         <div className="right">
-          <MapView view={view} setView={setView} basemap={basemap} googleKey="" tileUrl={tileUrl} markers={points.filter(p => p.lat !== null).map(p => ({ id: String(p.id), lat: p.lat!, lon: p.lon!, color: COLORS[(p.id - 1) % COLORS.length], check: false }))}
+          <MapView view={view} setView={setView} basemap={basemap} googleKey="" tileUrl={tileUrl} markers={points.filter(p => p.lat !== null).map(p => ({ id: String(p.id), lat: p.lat!, lon: p.lon!, color: COLORS[(p.id - 1) % COLORS.length], check: false })).concat(found ? [{ id: '★', lat: found.lat, lon: found.lon, color: '#e5484d', check: false }] : [])}
             pending={null} overlay={overlay} opacity={opacity} rings={rings} footprint={corners?.footprint ?? null} handle={corners?.handle ?? null} onDrag={onDrag} onClick={onMapClick} picking={picking?.step === 'map'} />
           <div className="mapbar">
-            <select aria-label="Basemap" value={basemap} onChange={e => setBasemap(e.target.value as Basemap)}><option value="esri">Esri imagery</option><option value="custom">My imagery layer</option><option value="osm">OpenStreetMap</option><option value="none">No basemap</option></select>
+            <AddressBox near={view} onPick={f => { setFound(f && { lat: f.lat, lon: f.lon }); if (f) setView({ lat: f.lat, lon: f.lon, z: 19 }); }} />
+            <select aria-label="Basemap" value={basemap} onChange={e => setBasemap(e.target.value as Basemap)}><option value="esri">Esri imagery</option><option value="custom">My imagery layer</option><option value="grey">Grey vector</option><option value="osm">OpenStreetMap</option><option value="none">No basemap</option></select>
             <label><input type="checkbox" checked={showBounds} onChange={e => setShowBounds(e.target.checked)} /> Boundaries</label>
             <label>Model <input type="range" min="0" max="1" step="0.05" value={opacity} onChange={e => setOpacity(+e.target.value)} /></label>
             <button disabled={!place} onClick={zoomToModel}>Find model</button>
