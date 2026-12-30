@@ -20,28 +20,29 @@ Model files stay on your computer; the internet is used only for map imagery and
 
 | File | Use |
 |---|---|
-| `*_multipatch.shp` (+ shx, dbf, prj, cpg) | Add straight to a scene. Already georeferenced. Colours by attribute, no textures. |
-| `*.dae` and `textures/` | Textured model in GDA2020 MGA coordinates. |
-| `import_to_arcgis.py` | Imports the .dae into a file geodatabase, checks the position, builds the `.slpk`. |
-| `import_guide.txt` | Steps, coordinates and settings. |
+| `*.dae` and `textures/` | The building, with colours and textures. Coordinates are metres from the anchor. |
+| `import_guide.txt` | The XY and elevation offsets, and the import and publishing steps. |
+| `*_position_check.shp` (+ shx, dbf, prj, cpg) | Optional. Already georeferenced, draws grey (a shapefile holds no materials). |
 
-Then in ArcGIS Online: Content > New item > Your device > the `.slpk` > create a hosted 3D layer.
+In ArcGIS Pro: run **Import 3D Objects** on the `.dae` into a new 3D object layer in the same MGA zone,
+with the XY and elevation offsets shown after export. Then **Create 3D Object Scene Layer Content**
+and add the `.slpk` to ArcGIS Online.
 
 ## Status
 
-**Not yet tested in ArcGIS Pro**, so no compatibility is claimed. The script has only been syntax-checked.
+Tried in ArcGIS Pro with build 1: the multipatch shapefile showed no colours, and a `.dae` holding full
+MGA coordinates imported with distorted geometry (Pro rounded it to single precision). Build 2 writes
+local coordinates instead. **The build 2 import steps have not yet been confirmed in ArcGIS Pro.**
 
-Tested in headless Chrome with a small synthetic L-shaped block (3DS; DAE in millimetres with a moved node;
-binary FBX 7400 and 7500; ASCII FBX; a 3ds Max style FBX): exported coordinates match an independent
-calculation within 2 mm. Dragging, rotating, corner matching, placement save/open and re-loading the
-exported DAE pass. **Not tested:** real architects' models, large models, live imagery and boundaries
-(blocked in the build environment).
+Automated tests use small synthetic blocks in headless Chrome: exported coordinates match an independent
+calculation within 2 mm, including after rounding the `.dae` to single precision.
 
 ## Limits
 
 - One building per package. Scale is fixed at 1.
 - Coordinate systems: GDA2020 / GDA94 MGA zones 54 and 55.
 - Heights are what you type; no geoid conversion.
+- The `.dae` is not georeferenced by itself; the offsets must be entered on import.
 - FBX 7.x (2011 or newer). Curves, NURBS, animation and skinning are ignored.
 - Only the diffuse colour or texture of each material is used. TGA and TIFF textures are exported but not previewed.
 - 3DS has no reliable unit, so metres are assumed.

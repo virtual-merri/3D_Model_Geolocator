@@ -26,7 +26,11 @@ for z in sorted(glob.glob('tests/out/block*.zip')):
     for fa in doc.getElementsByTagName('float_array'):
         if fa.getAttribute('id').endswith('pa'):
             v=[float(x) for x in fa.firstChild.data.split()]; dp+=list(zip(v[0::3],v[1::3],v[2::3]))
-    compile(g('.py').decode(),'import_to_arcgis.py','exec')
+    guide=g('.txt').decode()
+    ox,oy=map(float,re.search(r'XY Offset\s+X ([\d.]+)\s+Y ([\d.]+)',guide).groups()); oz=float(re.search(r'Elevation Offset\s+([\d.-]+)',guide).group(1))
+    assert max(abs(c) for q in dp for c in q) < 1000, 'dae coordinates are not local'
+    single=lambda v: struct.unpack('f',struct.pack('f',v))[0]   # what Pro does to them
+    dp=[(single(x)+ox,single(y)+oy,single(h)+oz) for x,y,h in dp]
     a,b=worst(pts),worst(dp)
     ok=max(a+b)<0.002; bad+=not ok
     print(z.split('/')[-1], 'OK' if ok else 'FAIL', 'shp %.4f/%.4f dae %.4f/%.4f m'%(a+b), 'records',recs, [n for n in f.namelist() if 'textures' in n], re.findall(r'PROJCS\["([^"]+)',g('.prj').decode()))

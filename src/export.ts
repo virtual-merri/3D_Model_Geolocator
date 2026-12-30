@@ -1,4 +1,4 @@
-// ArcGIS export package: MultiPatch shapefile, textured COLLADA, arcpy script and guide.
+// ArcGIS export package: textured COLLADA (local coordinates), import guide and a MultiPatch shapefile for checking position.
 import { Model, Placement, toWorld, texKey } from './model';
 import { Crs, wkt, unproject, gridConvergence } from './geo';
 import { zip } from './zip';
@@ -94,9 +94,13 @@ export function textureNames(model: Model) {
   return out;
 }
 
-/** COLLADA 1.4.1, Z up, metres, with absolute grid coordinates written in full double precision. */
+/**
+ * COLLADA 1.4.1, Z up, metres. Coordinates are relative to the anchor (rotation and scale applied), never grid values:
+ * ArcGIS Pro rounds them to single precision, which moves corners by up to 0.5 m at MGA northings.
+ * The anchor is given to Pro as the XY and elevation offsets on import.
+ */
 export function collada(model: Model, p: Placement, modelName: string): string[] {
-  const w = toWorld(p), tex = textureNames(model), out: string[] = [];
+  const w = toWorld({ ...p, e: 0, n: 0, z: 0 }), tex = textureNames(model), out: string[] = [];
   const used = model.meshes.map(m => m.material);
   out.push(`<?xml version="1.0" encoding="utf-8"?>\n<COLLADA xmlns="http://www.collada.org/2005/11/COLLADASchema" version="1.4.1">\n<asset><created>2000-01-01T00:00:00</created><modified>2000-01-01T00:00:00</modified><unit name="meter" meter="1"/><up_axis>Z_UP</up_axis></asset>\n`);
   out.push('<library_images>' + [...tex].map(([, n], i) => `<image id="img${i}" name="img${i}"><init_from>textures/${n}</init_from></image>`).join('') + '</library_images>\n');
@@ -132,58 +136,8 @@ export function collada(model: Model, p: Placement, modelName: string): string[]
   return out;
 }
 
-const py = (s: string) => JSON.stringify(s); // a JSON string is a valid Python 3 literal
-
-export function script(name: string, info: Info, crs: Crs, b: ReturnType<typeof bounds>) {
-  return `# Run in ArcGIS Pro (Python window or the Pro Python environment). Needs the 3D Analyst extension.
-# Imports the textured COLLADA into a file geodatabase, checks the position and builds an .slpk for AGOL.
-import os
-import arcpy
-
-HERE = os.path.dirname(os.path.abspath(__file__))  # in the Python window, set this to the unzipped folder
-NAME = ${py(name)}
-INPUT_WKID = ${crs.code}
-OUTPUT_WKID = 4326          # 4326 for a global web scene; use 3857 for a Web Mercator local scene
-EXPECTED_MIN = (${b.lo.map(v => v.toFixed(3)).join(', ')})
-EXPECTED_MAX = (${b.hi.map(v => v.toFixed(3)).join(', ')})
-ATTRIBUTES = {"NAME": ${py(info.name)}, "ADDRESS": ${py(info.address)}, "APP_NO": ${py(info.appNo)}, "STATUS": ${py(info.status)}}
-
-arcpy.CheckOutExtension("3D")
-arcpy.env.overwriteOutput = True
-
-gdb = os.path.join(HERE, NAME + ".gdb")
-if not arcpy.Exists(gdb):
-    arcpy.management.CreateFileGDB(HERE, NAME + ".gdb")
-fc = os.path.join(gdb, NAME)
-source_sr = arcpy.SpatialReference(INPUT_WKID)
-
-arcpy.ddd.Import3DFiles(os.path.join(HERE, NAME + ".dae"), fc, "ONE_FILE_ONE_FEATURE", source_sr, "Z_IS_UP")
-
-ext = arcpy.Describe(fc).extent
-got_min = (ext.XMin, ext.YMin, ext.ZMin)
-got_max = (ext.XMax, ext.YMax, ext.ZMax)
-error = max(abs(a - b) for a, b in zip(got_min + got_max, EXPECTED_MIN + EXPECTED_MAX))
-print("Position check: largest difference %.3f m" % error)
-if error > 0.05:
-    raise SystemExit("STOP: the imported model is not where it should be. Use the multipatch shapefile instead "
-                     "and report this: got %s %s" % (got_min, got_max))
-
-for field, value in ATTRIBUTES.items():
-    arcpy.management.AddField(fc, field, "TEXT", field_length=120)
-with arcpy.da.UpdateCursor(fc, list(ATTRIBUTES)) as rows:
-    for row in rows:
-        rows.updateRow(list(ATTRIBUTES.values()))
-
-target_sr = arcpy.SpatialReference(OUTPUT_WKID)
-options = arcpy.ListTransformations(source_sr, target_sr)
-transformation = options[0] if options else ""
-print("Geographic transformation:", transformation or "none")
-slpk = os.path.join(HERE, NAME + ".slpk")
-arcpy.management.Create3DObjectSceneLayerPackage(fc, slpk, target_sr, transformation, "DESKTOP")
-print("Done:", slpk)
-print("AGOL: Content > New item > Your device > choose the .slpk > create a hosted 3D layer.")
-`;
-}
+/** The three values ArcGIS Pro needs to put the .dae in place. */
+export const offsets = (p: Placement) => ({ xy: `${p.e.toFixed(3)} ${p.n.toFixed(3)}`, elevation: p.z.toFixed(3) });
 
 export function guide(name: string, model: Model, p: Placement, crs: Crs, datum: string, build: string) {
   const [lat, lon] = unproject(p.e, p.n, crs), b = bounds(model, p);
@@ -202,29 +156,36 @@ Grid convergence     ${gridConvergence(p.e, p.n, crs).toFixed(3)} degrees
 Extent min           ${b.lo.map(v => v.toFixed(3)).join('  ')}
 Extent max           ${b.hi.map(v => v.toFixed(3)).join('  ')}
 
-A. QUICK CHECK (colours, no textures)
-   Add ${name}_multipatch.shp to a scene in ArcGIS Pro. It is already georeferenced.
-   Layer properties > Elevation: features are at absolute height.
-   To colour by material: export with "One feature per material", then symbolise on RED/GREEN/BLUE or MATERIAL.
+IMPORT THE BUILDING (colours and textures)
+   1. Unzip the whole package. Keep the textures folder, if there is one, beside the .dae file.
+   2. In ArcGIS Pro make a 3D object feature layer in a file geodatabase, coordinate system ${crs.name}.
+      Use a new, empty layer, so the offsets are read in that coordinate system.
+   3. Run Import 3D Objects (Data Management):
+        Input 3D Files       ${name}.dae
+        XY Offset            X ${offsets(p).xy.split(' ')[0]}   Y ${offsets(p).xy.split(' ')[1]}
+        Elevation Offset     ${offsets(p).elevation}
+        Scale Factor         leave blank
+        Rotation Angle       leave blank (rotation is already in the file)
+   4. Check the building sits on the property where you placed it.
 
-B. TEXTURED BUILDING AND AGOL
-   1. Unzip the whole package. Keep the textures folder beside the .dae file.
-   2. In ArcGIS Pro (3D Analyst licence) run import_to_arcgis.py. It imports, checks the position and makes ${name}.slpk.
-      Or by hand: Import 3D Files > ${name}.dae, coordinate system ${crs.name}, "Y is up" unticked,
-      output in a FILE GEODATABASE (a shapefile drops textures). Then Create 3D Object Scene Layer Content.
-   3. ArcGIS Online: Content > New item > Your device > the .slpk > create a hosted 3D layer.
-   4. Add the layer to your web scene.
+   Do not expect the .dae to be georeferenced by itself: its coordinates are metres from the anchor.
+
+PUBLISH TO ARCGIS ONLINE
+   5. Run Create 3D Object Scene Layer Content on the layer to make an .slpk.
+   6. ArcGIS Online: Content > New item > Your device > the .slpk > create a hosted 3D layer.
+
+GREY POSITION CHECK (optional)
+   ${name}_position_check.shp is already georeferenced. A shapefile cannot hold materials, so it draws grey.
 ${model.missing.length ? '\nMISSING TEXTURES (those surfaces are untextured): ' + model.missing.join(', ') + '\n' : ''}`;
 }
 
 export interface Options { info: Info; datum: string; perMaterial: boolean; build: string }
 export function packageZip(model: Model, p: Placement, crs: Crs, o: Options): { blob: Blob; name: string } {
-  const name = safeName(o.info.name || model.name), b = bounds(model, p), sf = shapefile(model, p, o.info, o.perMaterial), tex = textureNames(model);
+  const name = safeName(o.info.name || model.name), sf = shapefile(model, p, o.info, o.perMaterial), tex = textureNames(model);
   const files: { name: string; parts: (Uint8Array | string)[] }[] = [
-    { name: `${name}_multipatch.shp`, parts: sf.shp }, { name: `${name}_multipatch.shx`, parts: sf.shx }, { name: `${name}_multipatch.dbf`, parts: [sf.dbf] },
-    { name: `${name}_multipatch.prj`, parts: [prj(crs, o.datum)] }, { name: `${name}_multipatch.cpg`, parts: ['UTF-8'] },
+    { name: `${name}_position_check.shp`, parts: sf.shp }, { name: `${name}_position_check.shx`, parts: sf.shx }, { name: `${name}_position_check.dbf`, parts: [sf.dbf] },
+    { name: `${name}_position_check.prj`, parts: [prj(crs, o.datum)] }, { name: `${name}_position_check.cpg`, parts: ['UTF-8'] },
     { name: `${name}.dae`, parts: chunk(collada(model, p, o.info.name || name)) },
-    { name: 'import_to_arcgis.py', parts: [script(name, o.info, crs, b)] },
     { name: 'import_guide.txt', parts: [guide(name, model, p, crs, o.datum, o.build)] },
     ...[...tex].map(([key, n]) => ({ name: `textures/${n}`, parts: [model.textures.get(texKey(key))!] })),
   ];

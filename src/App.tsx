@@ -10,7 +10,7 @@ import { parseDae } from './dae';
 import { Camera, Renderer, basis, matrix, screen, pick, planImage } from './renderer';
 import { MapView, Basemap, Overlay, Ring } from './MapView';
 import { boundaries, DEFAULT_BOUNDARIES } from './boundaries';
-import { Info, packageZip } from './export';
+import { Info, packageZip, offsets } from './export';
 
 declare const APP_VERSION: string, APP_BUILD: number, BUILD_DATE: string;
 const BUILD = `Version ${APP_VERSION} · Build ${APP_BUILD} · ${BUILD_DATE}`;
@@ -51,6 +51,7 @@ function App() {
   const [opacity, setOpacity] = useState(0.75);
   const [busy, setBusy] = useState('');
   const [error, setError] = useState('');
+  const [exported, setExported] = useState<{ xy: string; elevation: string } | null>(null);
   const canvas = useRef<HTMLCanvasElement>(null), markers = useRef<HTMLDivElement>(null);
   const renderer = useRef<Renderer | null>(null), cam = useRef<Camera>({ target: [0, 0, 0], yaw: -Math.PI / 2, pitch: 0.6, dist: 50 }), dirty = useRef(true);
   const dragStart = useRef<Placement | null>(null);
@@ -178,6 +179,8 @@ function App() {
     window.addEventListener('keydown', key); return () => window.removeEventListener('keydown', key);
   }, []);
 
+  useEffect(() => { setExported(null); }, [model, place, ground, sink, epsg]);
+
   // ---- control points
   const matched = points.filter(p => p.local && p.lat !== null);
   const fitResult = useMemo(() => {
@@ -212,7 +215,7 @@ function App() {
     if (!model || !placed) return;
     setError(''); setBusy('Building the ArcGIS package…');
     setTimeout(() => {
-      try { const out = packageZip(model, placed, crs, { info, datum, perMaterial, build: `3D Model Geolocator ${BUILD}` }); download(out.blob, out.name); }
+      try { const out = packageZip(model, placed, crs, { info, datum, perMaterial, build: `3D Model Geolocator ${BUILD}` }); download(out.blob, out.name); setExported(offsets(placed)); }
       catch (e: any) { setError(e.message); }
       setBusy('');
     }, 30);
@@ -248,6 +251,7 @@ function App() {
         <button className="primary" disabled={!model || !placed || ground === null || !!busy} title={ground === null ? 'Enter the ground level first' : ''} onClick={doExport}>Export ArcGIS package</button>
       </header>
       {error && <div className="error"><span>{error}</span><button onClick={() => setError('')}>Dismiss</button></div>}
+      {exported && <div className="done"><span>Exported. In ArcGIS Pro, run <b>Import 3D Objects</b> on the .dae with XY Offset <b>{exported.xy}</b> and Elevation Offset <b>{exported.elevation}</b>. Full steps are in import_guide.txt.</span><button onClick={() => setExported(null)}>Dismiss</button></div>}
       <main>
         <div className="viewer">
           <canvas ref={canvas} onPointerDown={down3d} onContextMenu={e => e.preventDefault()} />
@@ -293,7 +297,7 @@ function App() {
 
             <h3>Building details</h3>
             {(['name', 'address', 'appNo', 'status'] as const).map(k => <label key={k}>{{ name: 'Name', address: 'Address', appNo: 'Planning application no.', status: 'Status' }[k]}<input value={info[k]} onChange={e => setInfo({ ...info, [k]: e.target.value })} /></label>)}
-            <label className="row"><input type="checkbox" checked={perMaterial} onChange={e => setPerMaterial(e.target.checked)} /> One feature per material (keeps colours)</label>
+            <label className="row"><input type="checkbox" checked={perMaterial} onChange={e => setPerMaterial(e.target.checked)} /> Position-check shapefile: one feature per material</label>
 
             <details open={model.missing.length > 0 || model.notes.length > 0}><summary>Model fixes</summary>
               <p className="dim">Units: {model.unitSource}.</p>

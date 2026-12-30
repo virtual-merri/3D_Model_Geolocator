@@ -43,19 +43,14 @@ else check('solver offered or explained', await page.locator('aside .warn').coun
 await page.getByLabel('Easting', { exact: true }).fill('320100'); await page.getByLabel('Northing').fill('5815100');
 await page.getByLabel('Rotation (° anticlockwise)').fill('75'); await page.getByLabel('Ground level (m AHD)').fill('48.5'); await page.getByLabel('Sink below ground (m)').fill('1.5');
 const save = async (label, path) => { const [dl] = await Promise.all([page.waitForEvent('download'), page.getByText(label).click()]); await dl.saveAs(path); };
-await save('Export ArcGIS package', 'tests/out/flow.zip'); await save('Save placement', 'tests/out/flow.json');
+await save('Export ArcGIS package', 'tests/out/flow.zip'); await page.locator('.done').waitFor(); check('offsets shown after export', (await page.locator('.done').textContent()).includes('320100.000 5815100.000')); await save('Save placement', 'tests/out/flow.json');
 await page.getByLabel('Easting', { exact: true }).fill('1'); await page.locator('header b').click();
 await page.locator('header input[type=file]').nth(1).setInputFiles('tests/out/flow.json'); await page.waitForTimeout(300);
 check('placement file restores', await val('Easting') === 320100 && await val('Rotation (° anticlockwise)') === 75);
-// the exported COLLADA is georeferenced: loading it again must land in the same place
+// the exported COLLADA is local to the anchor: loading it again must not be read as map coordinates
 execSync('rm -rf tests/out/rt && mkdir -p tests/out/rt && cd tests/out/rt && unzip -q ../flow.zip');
 await open(); await load(['tests/out/rt/block.dae', 'tests/out/rt/textures/brick.png']);
-const E = await val('Easting'), N = await val('Northing'), Z = await val('Ground level (m AHD)');
-// anchor is the centre of the rotated model's grid-aligned extent
-const c = Math.cos(75 * Math.PI / 180), s = Math.sin(75 * Math.PI / 180);
-const pts = [[0, 0], [20, 0], [20, 8], [8, 8], [8, 14], [0, 14]].map(([x, y]) => [320100 + c * (x - 10) - s * (y - 7), 5815100 + s * (x - 10) + c * (y - 7)]);
-const mid = i => (Math.min(...pts.map(p => p[i])) + Math.max(...pts.map(p => p[i]))) / 2;
-check('re-import is auto-placed', Math.abs(E - mid(0)) < 0.002 && Math.abs(N - mid(1)) < 0.002 && Math.abs(Z - 47) < 0.002, `${E} ${N} ${Z}`);
+check('re-import has local coordinates', await page.getByLabel('Ground level (m AHD)').inputValue() === '');
 check('no missing textures', await page.getByText(/Missing textures/).count() === 0);
 await page.screenshot({ path: 'tests/out/reimport.png' });
 check('no page errors', !errors.length, errors.join('; '));
