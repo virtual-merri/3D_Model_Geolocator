@@ -3,7 +3,7 @@ import { mercX, mercY, mercLat, mercLon } from './geo';
 
 export interface Marker { id: string; lat: number; lon: number; color: string; check: boolean }
 export interface Overlay { img: HTMLCanvasElement; corners: [number, number][] /* lat,lon of image TL, TR, BL */ }
-export type Basemap = 'esri' | 'google' | 'osm' | 'custom';
+export type Basemap = 'esri' | 'google' | 'osm' | 'custom' | 'none';
 export type Ring = [number, number][]; // lat, lon
 
 export function MapView(p: { view: { lat: number; lon: number; z: number }; setView: (v: { lat: number; lon: number; z: number }) => void; basemap: Basemap; googleKey: string; markers: Marker[]; pending: { lat: number; lon: number } | null; overlay: Overlay | null; opacity: number; onClick: (lat: number, lon: number) => void; picking: boolean; tileUrl: string; rings: Ring[]; footprint: Ring | null; handle: [number, number] | null; onDrag: (kind: 'move' | 'rotate', from: [number, number], to: [number, number], done: boolean) => void }) {
@@ -26,13 +26,13 @@ export function MapView(p: { view: { lat: number; lon: number; z: number }; setV
   }, [p.basemap, p.googleKey]);
 
   const custom = p.tileUrl.trim().replace(/\/+$/, '');
-  const source = p.basemap === 'google' && google ? 'google' : p.basemap === 'osm' ? 'osm' : p.basemap === 'custom' && /^https:\/\/.+\/MapServer$/i.test(custom) ? 'custom' : 'esri';
+  const source = p.basemap === 'none' ? 'none' : p.basemap === 'google' && google ? 'google' : p.basemap === 'osm' ? 'osm' : p.basemap === 'custom' && /^https:\/\/.+\/MapServer$/i.test(custom) ? 'custom' : 'esri';
   const toPx = (lat: number, lon: number) => { const v = state.current; return [mercX(lon, v.z) - mercX(v.lon, v.z) + size.w / 2, mercY(lat, v.z) - mercY(v.lat, v.z) + size.h / 2]; };
 
   useEffect(() => {
     const v = p.view, maxNative = source === 'google' ? 21 : 19, tz = Math.max(2, Math.min(maxNative, Math.round(v.z))), k = 2 ** (v.z - tz);
     const cx = mercX(v.lon, tz), cy = mercY(v.lat, tz), n = 2 ** tz, keep = new Set<string>();
-    for (let x = Math.floor((cx - size.w / 2 / k) / 256); x <= Math.floor((cx + size.w / 2 / k) / 256); x++)
+    if (source !== 'none') for (let x = Math.floor((cx - size.w / 2 / k) / 256); x <= Math.floor((cx + size.w / 2 / k) / 256); x++)
       for (let y = Math.floor((cy - size.h / 2 / k) / 256); y <= Math.floor((cy + size.h / 2 / k) / 256); y++) {
         if (y < 0 || y >= n) continue;
         const xx = ((x % n) + n) % n, key = `${source}/${source === 'custom' ? custom : ''}/${tz}/${x}/${y}`; keep.add(key);
@@ -122,7 +122,7 @@ export function MapView(p: { view: { lat: number; lon: number; z: number }; setV
       {p.pending && mark(p.pending.lat, p.pending.lon, '#ffffff', 'new', false, '_')}
       <div className="zoom mapbtn"><button onClick={() => zoomAt(size.w / 2, size.h / 2, 1)}>+</button><button onClick={() => zoomAt(size.w / 2, size.h / 2, -1)}>−</button></div>
       {err && <div className="maperr">{err}</div>}
-      <div className="attr">{source === 'google' ? 'Imagery © Google' : source === 'osm' ? '© OpenStreetMap contributors' : source === 'custom' ? 'Imagery: your tile service' : 'Imagery: Esri, Maxar, Earthstar Geographics, and the GIS User Community'}{p.rings.length > 0 ? ' · Boundaries: Vicmap © State of Victoria, or your layer' : ''}</div>
+      <div className="attr">{source === 'none' ? 'No basemap' : source === 'google' ? 'Imagery © Google' : source === 'osm' ? '© OpenStreetMap contributors' : source === 'custom' ? 'Imagery: your tile service' : 'Imagery: Esri, Maxar, Earthstar Geographics, and the GIS User Community'}{p.rings.length > 0 ? ' · Boundaries: Vicmap © State of Victoria, or your layer' : ''}</div>
     </div>
   );
 }

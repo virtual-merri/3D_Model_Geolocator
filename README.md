@@ -4,7 +4,16 @@ Position FBX, 3DS and COLLADA (.dae) building models on a map and export them fo
 Current release: see the splash page or `version.json`. Earlier releases are kept in `Archive/`.
 
 Download `model-geolocator.html` and open it in a current desktop Chrome or Edge. Nothing to install.
-Model files stay on your computer; the internet is used only for map imagery and property boundaries.
+Model files stay on your computer; the internet is used only for map imagery, property boundaries and terrain.
+
+## Base data
+
+Taken from the public web scene `c71ad5b695274ab2b74b06e705f3ea57`; only two things in it are used:
+
+- **Property boundaries**: its Vicmap Property layer, with the scene's council filter. Refreshed from the scene each time the app opens.
+- **Terrain**: its *DTM July 2023* (50 cm) elevation layer, or Esri World Terrain where the DTM has no data.
+
+The aerial is Esri World Imagery and can be switched to **No basemap**.
 
 ## Workflow
 
@@ -13,7 +22,8 @@ Model files stay on your computer; the internet is used only for map imagery and
 3. Place it: drag it on the map and rotate with the round handle, or use **Add a corner pair**
    (click a corner on the model, then the same corner on the map) and **Snap model to these points**.
    Map clicks snap to property boundary corners.
-4. Enter the **ground level** in AHD from your terrain or survey.
+4. The **ground level** fills in from the terrain and follows the building. Type a value to use a survey level
+   instead; **Use terrain level** switches back. The range under the footprint helps choose **Sink below ground**.
 5. Fill in the building details and **Export ArcGIS package**.
 
 ## The package
@@ -43,7 +53,10 @@ calculation within 2 mm, including after rounding the `.dae` to single precision
 
 - One building per package. Scale is fixed at 1.
 - Coordinate systems: GDA2020 / GDA94 MGA zones 54 and 55.
-- Heights are what you type; no geoid conversion.
+- Heights come from the terrain or what you type; no datum or geoid conversion. The DTM is assumed to be AHD.
+- The scene's terrain and boundaries **have not been tested live from the development environment**.
+  The terrain also needs Esri's JavaScript library, loaded from `js.arcgis.com` when first used.
+- The map is flat (2D); terrain is used for the ground level only.
 - The `.dae` is not georeferenced by itself; the offsets must be entered on import.
 - FBX 7.x (2011 or newer). Curves, NURBS, animation and skinning are ignored.
 - Only the diffuse colour or texture of each material is used. TGA and TIFF textures are exported but not previewed.
@@ -53,4 +66,4 @@ calculation within 2 mm, including after rounding the `.dae` to single precision
 
 `node build.mjs` rebuilds (needs `esbuild`, `react`, `react-dom`). `node release.mjs [version]` archives the
 current app, raises the build number, sets the date and rebuilds.
-Tests: `python3 tests/make_samples.py && node tests/e2e.mjs && python3 tests/check.py && node tests/flow.mjs && python3 tests/details.py`
+Tests: `python3 tests/make_samples.py && node tests/e2e.mjs && python3 tests/check.py && node tests/flow.mjs && node tests/terrain.mjs && python3 tests/details.py`

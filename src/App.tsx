@@ -10,6 +10,8 @@ import { parseDae } from './dae';
 import { Camera, Renderer, basis, matrix, screen, pick, planImage } from './renderer';
 import { MapView, Basemap, Overlay, Ring } from './MapView';
 import { boundaries, DEFAULT_BOUNDARIES } from './boundaries';
+import { BaseData, FALLBACK, loadScene } from './scene';
+import { Ground, groundAt } from './terrain';
 import { Info, packageZip, offsets } from './export';
 
 declare const APP_VERSION: string, APP_BUILD: number, BUILD_DATE: string;
@@ -37,6 +39,10 @@ function App() {
   const [place, setPlace] = useState<Placement | null>(null);
   const [ground, setGround] = useState<number | null>(null);
   const [sink, setSink] = useState(0);
+  const [autoGround, setAutoGround] = useState(true);
+  const [terrain, setTerrain] = useState<{ key: string; hit: Ground | null; error: string } | null>(null);
+  const [retry, setRetry] = useState(0);
+  const [base, setBase] = useState<BaseData | null>(null);
   const [points, setPoints] = useState<Point[]>([]);
   const [picking, setPicking] = useState<{ id: number; step: 'model' | 'map' } | null>(null);
   const [info, setInfo] = useState<Info>({ name: '', address: '', appNo: '', status: 'Proposed' });
@@ -44,7 +50,7 @@ function App() {
   const [view, setView] = useState(() => stored('view', { lat: -37.7680, lon: 144.9615, z: 18 }));
   const [basemap, setBasemap] = useState<Basemap>(() => stored<Basemap>('basemap', 'esri'));
   const [tileUrl, setTileUrl] = useState(() => stored('tileUrl', ''));
-  const [boundUrl, setBoundUrl] = useState(() => stored('boundUrl', DEFAULT_BOUNDARIES));
+  const [boundUrl, setBoundUrl] = useState(() => { const v = stored<string>('boundUrl', ''); return v === DEFAULT_BOUNDARIES ? '' : v; });
   const [showBounds, setShowBounds] = useState(true);
   const [rings, setRings] = useState<Ring[]>([]);
   const [boundMsg, setBoundMsg] = useState('');
@@ -57,6 +63,7 @@ function App() {
   const dragStart = useRef<Placement | null>(null);
 
   const crs = makeCrs(epsg)!;
+  useEffect(() => { loadScene().then(setBase); }, []);
   useEffect(() => { store('epsg', epsg); store('view', view); store('basemap', basemap); store('tileUrl', tileUrl); store('boundUrl', boundUrl); }, [epsg, view, basemap, tileUrl, boundUrl]);
 
   const model: Model | null = useMemo(() => {
@@ -87,12 +94,12 @@ function App() {
       const parsed = ext === 'fbx' ? await parseFbx(buf) : ext === '3ds' ? parse3ds(buf) : parseDae(new TextDecoder().decode(buf));
       const reset: Adjust = { unit: null, up: 'asis', mirror: false };
       const m = finish(main.name, parsed, extra, reset);
-      setFiles(extra); setAdj(reset); setRaw({ name: main.name, raw: parsed }); setPoints([]); setPicking(null);
+      setTerrain(null); setFiles(extra); setAdj(reset); setRaw({ name: main.name, raw: parsed }); setPoints([]); setPicking(null);
       setInfo(i => ({ ...i, name: main.name.replace(/\.[^.]+$/, '') }));
       if (m.georeferenced) {
-        setPlace({ e: m.origin[0], n: m.origin[1], z: m.origin[2], rot: 0, scale: 1 }); setGround(m.origin[2]); setSink(0);
+        setPlace({ e: m.origin[0], n: m.origin[1], z: m.origin[2], rot: 0, scale: 1 }); setGround(m.origin[2]); setAutoGround(false); setSink(0);
         const [lat, lon] = unproject(m.origin[0], m.origin[1], crs); setView({ lat, lon, z: 19 });
-      } else { const [e, n] = project(view.lat, view.lon, crs); setPlace({ e, n, z: 0, rot: 0, scale: 1 }); setGround(null); setSink(0); }
+      } else { const [e, n] = project(view.lat, view.lon, crs); setPlace({ e, n, z: 0, rot: 0, scale: 1 }); setGround(null); setAutoGround(true); setSink(0); }
     } catch (e: any) { setError(e.message || String(e)); }
     setBusy('');
   }
@@ -158,6 +165,24 @@ function App() {
     const ll = (px: number, py: number) => { const q = w(px, py, 0); return unproject(q[0], q[1], crs); };
     return { footprint: [ll(-x, -y), ll(x, -y), ll(x, y), ll(-x, y)] as Ring, handle: ll(0, y + Math.max(3, y * 0.35)), overlay: [ll(-x, y), ll(x, y), ll(-x, -y)] as [number, number][] };
   }, [model, place, epsg]);
+  // ---- ground level from the terrain, following the model until a level is typed in
+  const groundPoints = useMemo(() => {
+    if (!model || !place) return null;
+    const w = toWorld(place), x = model.size[0] / 2, y = model.size[1] / 2;
+    return [[0, 0], [-x, -y], [x, -y], [x, y], [-x, y]].map(([px, py]) => { const q = w(px, py, 0); const [lat, lon] = unproject(q[0], q[1], crs); return [+lon.toFixed(7), +lat.toFixed(7)] as [number, number]; });
+  }, [model, place, epsg]);
+  const groundKey = groundPoints ? JSON.stringify(groundPoints) : '';
+  useEffect(() => {
+    if (!autoGround || !groundPoints || !base) return;
+    let cancelled = false;
+    const t = setTimeout(() => {
+      groundAt(base, groundPoints)
+        .then(hit => { if (!cancelled) { setGround(hit.z); setTerrain({ key: groundKey, hit, error: '' }); } })
+        .catch(e => { if (!cancelled) { setGround(null); setTerrain({ key: groundKey, hit: null, error: e?.message || String(e) }); } });
+    }, 500);
+    return () => { cancelled = true; clearTimeout(t); };
+  }, [autoGround, groundKey, base, retry, raw]);
+  const reading = autoGround && !!groundKey && terrain?.key !== groundKey;
   const overlay: Overlay | null = useMemo(() => plan && corners ? { img: plan.img, corners: corners.overlay } : null, [plan, corners]);
 
   const onDrag = (kind: 'move' | 'rotate', from: [number, number], to: [number, number], done: boolean) => {
@@ -199,16 +224,16 @@ function App() {
 
   // ---- property boundaries for the current view
   useEffect(() => {
-    if (!showBounds || view.z < 16.5 || !boundUrl.trim()) { setRings([]); setBoundMsg(showBounds && view.z < 16.5 ? 'Zoom in to see property boundaries.' : ''); return; }
+    if (!showBounds || view.z < 16.5 || !base) { setRings([]); setBoundMsg(showBounds && view.z < 16.5 ? 'Zoom in to see property boundaries.' : ''); return; }
     let cancelled = false;
     const t = setTimeout(() => {
       const d = 360 / (256 * 2 ** view.z) * 700, dLat = d * Math.cos(view.lat * Math.PI / 180);
-      boundaries(boundUrl, view.lat - dLat, view.lon - d, view.lat + dLat, view.lon + d)
+      boundaries(boundUrl.trim() || base.parcels, view.lat - dLat, view.lon - d, view.lat + dLat, view.lon + d, boundUrl.trim() ? '1=1' : base.where)
         .then(r => { if (!cancelled) { setRings(r); setBoundMsg(''); } })
         .catch(e => { if (!cancelled) { setRings([]); setBoundMsg(`Property boundaries did not load (${e.message}).`); } });
     }, 400);
     return () => { cancelled = true; clearTimeout(t); };
-  }, [view, showBounds, boundUrl]);
+  }, [view, showBounds, boundUrl, base]);
 
   // ---- export and project files
   const doExport = () => {
@@ -220,13 +245,13 @@ function App() {
       setBusy('');
     }, 30);
   };
-  const saveProject = () => download(new Blob([JSON.stringify({ app: '3d-model-geolocator', model: raw?.name, adj, epsg, datum, place, ground, sink, points, info }, null, 2)], { type: 'application/json' }), `${info.name || 'model'}.placement.json`);
+  const saveProject = () => download(new Blob([JSON.stringify({ app: '3d-model-geolocator', model: raw?.name, adj, epsg, datum, place, ground, autoGround, sink, points, info }, null, 2)], { type: 'application/json' }), `${info.name || 'model'}.placement.json`);
   const openProject = async (f: File) => {
     try {
       const j = JSON.parse(await f.text());
       if (j.app !== '3d-model-geolocator') throw new Error('Not a placement file from this app.');
       if (raw && j.model !== raw.name) setError(`This placement was saved for ${j.model}; you have ${raw.name} loaded.`);
-      setAdj(j.adj); setEpsg(j.epsg); setDatum(j.datum); setPlace(j.place); setGround(j.ground); setSink(j.sink); setPoints(j.points); setInfo(j.info);
+      setAdj(j.adj); setEpsg(j.epsg); setDatum(j.datum); setPlace(j.place); setGround(j.ground); setAutoGround(j.autoGround ?? j.ground === null); setTerrain(null); setRetry(r => r + 1); setSink(j.sink); setPoints(j.points); setInfo(j.info);
       if (j.place) { const [lat, lon] = unproject(j.place.e, j.place.n, makeCrs(j.epsg)!); setView({ lat, lon, z: 19 }); }
     } catch (e: any) { setError(e.message); }
   };
@@ -248,7 +273,7 @@ function App() {
         <span className="hint">{busy || hint}</span>
         <label className="btn">Open placement<input type="file" hidden accept=".json" onChange={e => { e.target.files![0] && openProject(e.target.files![0]); e.target.value = ''; }} /></label>
         <button disabled={!place} onClick={saveProject}>Save placement</button>
-        <button className="primary" disabled={!model || !placed || ground === null || !!busy} title={ground === null ? 'Enter the ground level first' : ''} onClick={doExport}>Export ArcGIS package</button>
+        <button className="primary" disabled={!model || !placed || ground === null || reading || !!busy} title={reading ? 'Reading the ground level' : ground === null ? 'Enter the ground level first' : ''} onClick={doExport}>Export ArcGIS package</button>
       </header>
       {error && <div className="error"><span>{error}</span><button onClick={() => setError('')}>Dismiss</button></div>}
       {exported && <div className="done"><span>Exported. In ArcGIS Pro:<br />
@@ -267,7 +292,7 @@ function App() {
           <MapView view={view} setView={setView} basemap={basemap} googleKey="" tileUrl={tileUrl} markers={points.filter(p => p.lat !== null).map(p => ({ id: String(p.id), lat: p.lat!, lon: p.lon!, color: COLORS[(p.id - 1) % COLORS.length], check: false }))}
             pending={null} overlay={overlay} opacity={opacity} rings={rings} footprint={corners?.footprint ?? null} handle={corners?.handle ?? null} onDrag={onDrag} onClick={onMapClick} picking={picking?.step === 'map'} />
           <div className="mapbar">
-            <select aria-label="Basemap" value={basemap} onChange={e => setBasemap(e.target.value as Basemap)}><option value="esri">Esri imagery</option><option value="custom">My imagery layer</option><option value="osm">OpenStreetMap</option></select>
+            <select aria-label="Basemap" value={basemap} onChange={e => setBasemap(e.target.value as Basemap)}><option value="esri">Esri imagery</option><option value="custom">My imagery layer</option><option value="osm">OpenStreetMap</option><option value="none">No basemap</option></select>
             <label><input type="checkbox" checked={showBounds} onChange={e => setShowBounds(e.target.checked)} /> Boundaries</label>
             <label>Model <input type="range" min="0" max="1" step="0.05" value={opacity} onChange={e => setOpacity(+e.target.value)} /></label>
             <button disabled={!place} onClick={zoomToModel}>Find model</button>
@@ -282,8 +307,12 @@ function App() {
             <p className="dim">Drag the model on the map, drag the round handle to rotate. Arrow keys move 0.1 m (Shift 1 m); [ and ] rotate.</p>
             <div className="pair"><Num label="Easting" value={place.e} onChange={v => v !== null && setPlace({ ...place, e: v })} /><Num label="Northing" value={place.n} onChange={v => v !== null && setPlace({ ...place, n: v })} /></div>
             <Num label="Rotation (° anticlockwise)" value={place.rot} step={0.5} onChange={v => v !== null && setPlace({ ...place, rot: v })} />
-            <div className="pair"><Num label={`Ground level (m ${datum})`} value={ground} onChange={setGround} /><Num label="Sink below ground (m)" value={sink} onChange={v => setSink(v ?? 0)} /></div>
-            {ground === null && <p className="warn">Enter the ground level from your terrain or survey to enable export.</p>}
+            <div className="pair"><Num label={`Ground level (m ${datum})`} value={ground} onChange={v => { setGround(v); setAutoGround(false); }} /><Num label="Sink below ground (m)" value={sink} onChange={v => setSink(v ?? 0)} /></div>
+            {autoGround && reading && <p className="dim">Reading the ground level from the terrain…</p>}
+            {autoGround && !reading && terrain?.hit && <p className={terrain.hit.source === 'dtm' ? 'dim' : 'warn'}>Ground from {terrain.hit.name}. Under the building it ranges {terrain.hit.low.toFixed(2)} to {terrain.hit.high.toFixed(2)} m.</p>}
+            {autoGround && !reading && terrain?.error && <p className="warn">The terrain could not be read ({terrain.error}). Type the ground level from your survey, or <button onClick={() => { setTerrain(null); setRetry(r => r + 1); }}>try again</button></p>}
+            {!autoGround && <p className="dim"><button onClick={() => { setTerrain(null); setAutoGround(true); setRetry(r => r + 1); }}>Use terrain level</button></p>}
+            {!autoGround && ground === null && <p className="warn">Enter the ground level to enable export.</p>}
             <p className="dim">Grid convergence here: {gridConvergence(place.e, place.n, crs).toFixed(2)}°.</p>
 
             <h3>Match corners</h3>
@@ -321,7 +350,7 @@ function App() {
             }}><option value={7855}>GDA2020 MGA zone 55</option><option value={7854}>GDA2020 MGA zone 54</option><option value={28355}>GDA94 MGA zone 55</option><option value={28354}>GDA94 MGA zone 54</option></select></label>
             <label>Height datum label<select value={datum} onChange={e => setDatum(e.target.value)}><option>AHD</option><option>Unspecified</option></select></label>
             <label>My imagery layer (tiled MapServer URL)<input value={tileUrl} placeholder="https://…/MapServer" onChange={e => setTileUrl(e.target.value)} /></label>
-            <label>Property boundary layer (FeatureServer URL)<input value={boundUrl} onChange={e => setBoundUrl(e.target.value)} /></label>
+            <label>Property boundary layer (blank: from the web scene)<input value={boundUrl} placeholder="https://…/FeatureServer" onChange={e => setBoundUrl(e.target.value)} /></label>
           </details>
         </aside>
       </main>

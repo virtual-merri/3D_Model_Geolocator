@@ -21,8 +21,8 @@ export async function layerUrl(url: string): Promise<string> {
   if (!l) throw new Error('the service has no polygon layer');
   found.set(u, `${u}/${l.id}`); return `${u}/${l.id}`;
 }
-export async function boundaries(url: string, south: number, west: number, north: number, east: number): Promise<Ring[]> {
-  const q = new URLSearchParams({ f: 'json', where: '1=1', geometry: `${west},${south},${east},${north}`, geometryType: 'esriGeometryEnvelope', inSR: '4326', outSR: '4326', spatialRel: 'esriSpatialRelIntersects', outFields: '', returnGeometry: 'true', resultRecordCount: '2000' });
+export async function boundaries(url: string, south: number, west: number, north: number, east: number, where = '1=1'): Promise<Ring[]> {
+  const q = new URLSearchParams({ f: 'json', where, geometry: `${west},${south},${east},${north}`, geometryType: 'esriGeometryEnvelope', inSR: '4326', outSR: '4326', spatialRel: 'esriSpatialRelIntersects', outFields: '', returnGeometry: 'true', resultRecordCount: '2000' });
   const j = await getJson(`${await layerUrl(url)}/query?${q}`);
   return (j.features ?? []).flatMap((f: any) => (f.geometry?.rings ?? []).map((r: number[][]) => r.map(([x, y]) => [y, x] as [number, number])));
 }
