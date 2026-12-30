@@ -6,14 +6,16 @@ export function AddressBox(p: { near: { lat: number; lon: number }; onPick: (f: 
   const [list, setList] = useState<Found[]>([]);
   const [msg, setMsg] = useState('');
   const run = useRef(0);
-  const clear = () => { run.current++; setList([]); setMsg(''); };
+  const stop = useRef<AbortController | null>(null);
+  const clear = () => { stop.current?.abort(); run.current++; setList([]); setMsg(''); };
   const submit = async (e: React.FormEvent) => {
     e.preventDefault();
     clear(); p.onPick(null);
     const mine = run.current;
-    setMsg('Searching…');
+    setMsg('Searching nearby…');
+    const ctl = stop.current = new AbortController();
     try {
-      const found = await findAddress(text, p.near);
+      const found = await findAddress(text, p.near, ctl.signal, all => mine === run.current && setMsg(all ? 'Searching all of Victoria, which can be slow. Adding the suburb and moving the map near it helps.' : 'Searching further out…'));
       if (mine !== run.current) return;
       setList(found); setMsg(found.length ? '' : 'No address found. Try the street number and street name.');
       if (found.length === 1) { p.onPick(found[0]); setList([]); }

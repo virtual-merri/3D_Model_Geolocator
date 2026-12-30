@@ -10,6 +10,7 @@ import { parseDae } from './dae';
 import { Camera, Renderer, basis, matrix, screen, pick, planImage } from './renderer';
 import { MapView, Basemap, Overlay, Ring } from './MapView';
 import { AddressBox } from './AddressBox';
+import { lotAt, lotBox, modelBox, quarterTurn, square } from './align';
 import { boundaries, DEFAULT_BOUNDARIES } from './boundaries';
 import { BaseData, FALLBACK, loadScene } from './scene';
 import { Ground, groundAt } from './terrain';
@@ -43,6 +44,8 @@ function App() {
   const [autoGround, setAutoGround] = useState(true);
   const [terrain, setTerrain] = useState<{ key: string; hit: Ground | null; error: string } | null>(null);
   const [retry, setRetry] = useState(0);
+  const [squaring, setSquaring] = useState(false);
+  const [squareMsg, setSquareMsg] = useState<{ text: string; warn: boolean } | null>(null);
   const [found, setFound] = useState<{ lat: number; lon: number } | null>(null);
   const [base, setBase] = useState<BaseData | null>(null);
   const [points, setPoints] = useState<Point[]>([]);
@@ -208,6 +211,30 @@ function App() {
 
   useEffect(() => { setExported(null); }, [model, place, ground, sink, epsg, info]);
 
+  // ---- square to property
+  const walls = useMemo(() => model && modelBox(model.meshes), [model]);
+  useEffect(() => { setSquaring(false); setSquareMsg(null); }, [model]);
+  useEffect(() => {
+    if (!squaring) return;
+    const esc = (e: KeyboardEvent) => { if (e.key === 'Escape') setSquaring(false); };
+    window.addEventListener('keydown', esc); return () => window.removeEventListener('keydown', esc);
+  }, [squaring]);
+  const startSquare = () => {
+    setPicking(null); setSquareMsg(null); setShowBounds(true); setSquaring(s => !s);
+    if (view.z < 17) setView({ ...view, z: 18 });
+  };
+  const squareAt = (lat: number, lon: number) => {
+    if (!walls || !place) return;
+    const ring = lotAt(rings, lat, lon);
+    if (!ring) { setSquareMsg({ text: rings.length ? 'No property there. Click inside a boundary.' : 'Boundaries are not showing yet. Wait for them to load, then click again.', warn: true }); return; }
+    const lot = lotBox(ring.map(([a, b]) => project(a, b, crs)));
+    const pose = square(walls, lot, place.rot, place.scale);
+    setPlace({ ...place, ...pose }); setSquaring(false);
+    const size = (x: number, y: number) => `${Math.max(x, y).toFixed(1)} × ${Math.min(x, y).toFixed(1)} m`;
+    const big = walls.a * walls.b > 0 && (Math.max(walls.a, walls.b) > Math.max(lot.a, lot.b) + 0.5 || Math.min(walls.a, walls.b) > Math.min(lot.a, lot.b) + 0.5);
+    setSquareMsg({ text: `Squared and centred. Building ${size(walls.a, walls.b)}, property ${size(lot.a, lot.b)}.${big ? ' The building is larger than this property: check the units or the lot.' : ''} Use Turn 90° to change which way it faces, then drag it for setbacks.`, warn: big });
+  };
+
   // ---- control points
   const matched = points.filter(p => p.local && p.lat !== null);
   const fitResult = useMemo(() => {
@@ -218,8 +245,9 @@ function App() {
   }, [points, epsg, model]);
   const solution = fitResult && !('error' in fitResult) ? fitResult : null;
   const applyFit = () => solution && setPlace({ e: solution.t[0], n: solution.t[1], z: 0, rot: (Math.atan2(solution.R[3], solution.R[0]) * 180 / Math.PI + 360) % 360, scale: 1 });
-  const addPoint = () => { const id = points.reduce((m, p) => Math.max(m, p.id), 0) + 1; setPoints([...points, { id, local: null, lat: null, lon: null }]); setPicking({ id, step: 'model' }); };
-  const onMapClick = (lat: number, lon: number) => {
+  const addPoint = () => { setSquaring(false); const id = points.reduce((m, p) => Math.max(m, p.id), 0) + 1; setPoints([...points, { id, local: null, lat: null, lon: null }]); setPicking({ id, step: 'model' }); };
+  const onMapClick = (lat: number, lon: number, at: [number, number]) => {
+    if (squaring) { squareAt(...at); return; }
     if (picking?.step !== 'map') return;
     setPoints(ps => ps.map(p => p.id === picking.id ? { ...p, lat, lon } : p)); setPicking(null);
   };
@@ -292,7 +320,7 @@ function App() {
         </div>
         <div className="right">
           <MapView view={view} setView={setView} basemap={basemap} googleKey="" tileUrl={tileUrl} markers={points.filter(p => p.lat !== null).map(p => ({ id: String(p.id), lat: p.lat!, lon: p.lon!, color: COLORS[(p.id - 1) % COLORS.length], check: false })).concat(found ? [{ id: '★', lat: found.lat, lon: found.lon, color: '#e5484d', check: false }] : [])}
-            pending={null} overlay={overlay} opacity={opacity} rings={rings} footprint={corners?.footprint ?? null} handle={corners?.handle ?? null} onDrag={onDrag} onClick={onMapClick} picking={picking?.step === 'map'} />
+            pending={null} overlay={overlay} opacity={opacity} rings={rings} footprint={corners?.footprint ?? null} handle={corners?.handle ?? null} onDrag={onDrag} onClick={onMapClick} picking={squaring || picking?.step === 'map'} />
           <div className="mapbar">
             <AddressBox near={view} onPick={f => { setFound(f && { lat: f.lat, lon: f.lon }); if (f) setView({ lat: f.lat, lon: f.lon, z: 19 }); }} />
             <select aria-label="Basemap" value={basemap} onChange={e => setBasemap(e.target.value as Basemap)}><option value="esri">Esri imagery</option><option value="custom">My imagery layer</option><option value="grey">Grey vector</option><option value="osm">OpenStreetMap</option><option value="none">No basemap</option></select>
@@ -316,12 +344,16 @@ function App() {
             {autoGround && !reading && terrain?.error && <p className="warn">The terrain could not be read ({terrain.error}). Type the ground level from your survey, or <button onClick={() => { setTerrain(null); setRetry(r => r + 1); }}>try again</button></p>}
             {!autoGround && <p className="dim"><button onClick={() => { setTerrain(null); setAutoGround(true); setRetry(r => r + 1); }}>Use terrain level</button></p>}
             {!autoGround && ground === null && <p className="warn">Enter the ground level to enable export.</p>}
+            <div className="pair"><button className={squaring ? 'primary' : ''} onClick={startSquare}>{squaring ? 'Cancel' : 'Square to property'}</button>
+              <button onClick={() => walls && setPlace({ ...place, ...quarterTurn(walls, place, place.scale) })}>Turn 90°</button></div>
+            {squaring && <p className="warn">Click inside the property on the map.</p>}
+            {squareMsg && <p className={squareMsg.warn ? 'warn' : 'dim'}>{squareMsg.text}</p>}
             <p className="dim">Grid convergence here: {gridConvergence(place.e, place.n, crs).toFixed(2)}°.</p>
 
             <h3>Match corners</h3>
             <button onClick={addPoint}>Add a corner pair</button>
             {points.length > 0 && <table className="pts"><tbody>{points.map(p => <tr key={p.id}>
-              <td><button className="chip" style={{ background: COLORS[(p.id - 1) % COLORS.length] }} onClick={() => setPicking({ id: p.id, step: 'model' })} title="Re-pick">{p.id}</button></td>
+              <td><button className="chip" style={{ background: COLORS[(p.id - 1) % COLORS.length] }} onClick={() => { setSquaring(false); setPicking({ id: p.id, step: 'model' }); }} title="Re-pick">{p.id}</button></td>
               <td>{p.local ? 'model ✓' : 'model …'}</td><td>{p.lat !== null ? 'map ✓' : 'map …'}</td>
               <td>{solution?.residuals.find(r => r.id === String(p.id))?.h.toFixed(2) ?? ''}{solution && p.local && p.lat !== null ? ' m' : ''}</td>
               <td><button aria-label={`Remove point ${p.id}`} onClick={() => { setPoints(points.filter(q => q.id !== p.id)); if (picking?.id === p.id) setPicking(null); }}>×</button></td></tr>)}</tbody></table>}

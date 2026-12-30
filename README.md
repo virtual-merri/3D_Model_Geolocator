@@ -18,6 +18,7 @@ OpenStreetMap data) and **No basemap**.
 
 **Address search** above the map uses Vicmap Address. Pick a result to fly there; with a model loaded,
 **Bring model here** moves the building to the middle of the view.
+It searches around the current view first and widens only if nothing is found.
 
 ## Workflow
 
@@ -26,6 +27,9 @@ OpenStreetMap data) and **No basemap**.
 3. Place it: drag it on the map and rotate with the round handle, or use **Add a corner pair**
    (click a corner on the model, then the same corner on the map) and **Snap model to these points**.
    Map clicks snap to property boundary corners.
+   Or use **Square to property** and click inside the lot: the walls turn parallel to the boundaries and the
+   building is centred. **Turn 90°** changes which way it faces; drag it for setbacks. Rectangular lots work
+   best; on corner or irregular lots the main boundary direction is used.
 4. The **ground level** fills in from the terrain and follows the building. Type a value to use a survey level
    instead; **Use terrain level** switches back. The range under the footprint helps choose **Sink below ground**.
 5. Fill in the building details and **Export ArcGIS package**.
@@ -71,4 +75,4 @@ calculation within 2 mm, including after rounding the `.dae` to single precision
 
 `node build.mjs` rebuilds (needs `esbuild`, `react`, `react-dom`). `node release.mjs [version]` archives the
 current app, raises the build number, sets the date and rebuilds.
-Tests: `python3 tests/make_samples.py && node tests/e2e.mjs && python3 tests/check.py && node tests/flow.mjs && node tests/terrain.mjs && node tests/search.mjs && python3 tests/details.py`
+Tests: `python3 tests/make_samples.py && node tests/e2e.mjs && python3 tests/check.py && node tests/flow.mjs && node tests/terrain.mjs && node tests/search.mjs && node tests/align.mjs && python3 tests/details.py`

@@ -7,7 +7,7 @@ export interface Overlay { img: HTMLCanvasElement; corners: [number, number][] /
 export type Basemap = 'esri' | 'google' | 'osm' | 'custom' | 'grey' | 'none';
 export type Ring = [number, number][]; // lat, lon
 
-export function MapView(p: { view: { lat: number; lon: number; z: number }; setView: (v: { lat: number; lon: number; z: number }) => void; basemap: Basemap; googleKey: string; markers: Marker[]; pending: { lat: number; lon: number } | null; overlay: Overlay | null; opacity: number; onClick: (lat: number, lon: number) => void; picking: boolean; tileUrl: string; rings: Ring[]; footprint: Ring | null; handle: [number, number] | null; onDrag: (kind: 'move' | 'rotate', from: [number, number], to: [number, number], done: boolean) => void }) {
+export function MapView(p: { view: { lat: number; lon: number; z: number }; setView: (v: { lat: number; lon: number; z: number }) => void; basemap: Basemap; googleKey: string; markers: Marker[]; pending: { lat: number; lon: number } | null; overlay: Overlay | null; opacity: number; onClick: (lat: number, lon: number, at: [number, number]) => void; picking: boolean; tileUrl: string; rings: Ring[]; footprint: Ring | null; handle: [number, number] | null; onDrag: (kind: 'move' | 'rotate', from: [number, number], to: [number, number], done: boolean) => void }) {
   const host = useRef<HTMLDivElement>(null), tiles = useRef<HTMLDivElement>(null), canvas = useRef<HTMLCanvasElement>(null);
   const [size, setSize] = useState({ w: 600, h: 400 });
   const [google, setGoogle] = useState<string | null>(null);
@@ -123,7 +123,7 @@ export function MapView(p: { view: { lat: number; lon: number; z: number }; setV
       // snap clicks to a property boundary corner within 10 px
       let ll = at(ev.clientX, ev.clientY), best = 10;
       for (const ring of p.rings) for (const q of ring) { const [x, y] = toPx(...q), d = Math.hypot(x - (ev.clientX - r.left), y - (ev.clientY - r.top)); if (d < best) { best = d; ll = q; } }
-      p.onClick(ll[0], ll[1]);
+      p.onClick(ll[0], ll[1], at(ev.clientX, ev.clientY));
     };
     window.addEventListener('pointermove', move); window.addEventListener('pointerup', up);
   };
