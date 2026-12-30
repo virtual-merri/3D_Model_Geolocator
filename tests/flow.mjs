@@ -43,6 +43,7 @@ else check('solver offered or explained', await page.locator('aside .warn').coun
 await page.getByLabel('Easting', { exact: true }).fill('320100'); await page.getByLabel('Northing').fill('5815100');
 await page.getByLabel('Rotation (° anticlockwise)').fill('75'); await page.getByLabel('Ground level (m AHD)').fill('48.5'); await page.getByLabel('Sink below ground (m)').fill('1.5');
 const save = async (label, path) => { const [dl] = await Promise.all([page.waitForEvent('download'), page.getByText(label).click()]); await dl.saveAs(path); };
+await page.getByLabel('Address', { exact: true }).fill('1 "Test" St, O\'Brien \\ Rd – Brunswick');
 await save('Export ArcGIS package', 'tests/out/flow.zip'); await page.locator('.done').waitFor(); check('offsets shown after export', (await page.locator('.done').textContent()).includes('320100.000 5815100.000')); await save('Save placement', 'tests/out/flow.json');
 await page.getByLabel('Easting', { exact: true }).fill('1'); await page.locator('header b').click();
 await page.locator('header input[type=file]').nth(1).setInputFiles('tests/out/flow.json'); await page.waitForTimeout(300);

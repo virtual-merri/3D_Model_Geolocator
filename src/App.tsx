@@ -179,7 +179,7 @@ function App() {
     window.addEventListener('keydown', key); return () => window.removeEventListener('keydown', key);
   }, []);
 
-  useEffect(() => { setExported(null); }, [model, place, ground, sink, epsg]);
+  useEffect(() => { setExported(null); }, [model, place, ground, sink, epsg, info]);
 
   // ---- control points
   const matched = points.filter(p => p.local && p.lat !== null);
@@ -251,7 +251,10 @@ function App() {
         <button className="primary" disabled={!model || !placed || ground === null || !!busy} title={ground === null ? 'Enter the ground level first' : ''} onClick={doExport}>Export ArcGIS package</button>
       </header>
       {error && <div className="error"><span>{error}</span><button onClick={() => setError('')}>Dismiss</button></div>}
-      {exported && <div className="done"><span>Exported. In ArcGIS Pro, run <b>Import 3D Objects</b> on the .dae with XY Offset <b>{exported.xy}</b> and Elevation Offset <b>{exported.elevation}</b>. Full steps are in import_guide.txt.</span><button onClick={() => setExported(null)}>Dismiss</button></div>}
+      {exported && <div className="done"><span>Exported. In ArcGIS Pro:<br />
+        1. <b>Import 3D Objects</b> the .dae into an empty 3D Object class in this MGA zone, with XY Offset <b>{exported.xy}</b> and Elevation Offset <b>{exported.elevation}</b>.<br />
+        2. <b>Create 3D Object Scene Layer Content</b> with output WGS 1984, then upload the .slpk to ArcGIS Online.<br />
+        Full steps and the building details script are in the ZIP (import_guide.txt, add_details.py).</span><button onClick={() => setExported(null)}>Dismiss</button></div>}
       <main>
         <div className="viewer">
           <canvas ref={canvas} onPointerDown={down3d} onContextMenu={e => e.preventDefault()} />

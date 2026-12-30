@@ -26,6 +26,7 @@ for z in sorted(glob.glob('tests/out/block*.zip')):
     for fa in doc.getElementsByTagName('float_array'):
         if fa.getAttribute('id').endswith('pa'):
             v=[float(x) for x in fa.firstChild.data.split()]; dp+=list(zip(v[0::3],v[1::3],v[2::3]))
+    compile(g('add_details.py'),'add_details.py','exec')
     guide=g('.txt').decode()
     ox,oy=map(float,re.search(r'XY Offset\s+X ([\d.]+)\s+Y ([\d.]+)',guide).groups()); oz=float(re.search(r'Elevation Offset\s+([\d.-]+)',guide).group(1))
     assert max(abs(c) for q in dp for c in q) < 1000, 'dae coordinates are not local'

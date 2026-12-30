@@ -22,17 +22,19 @@ Model files stay on your computer; the internet is used only for map imagery and
 |---|---|
 | `*.dae` and `textures/` | The building, with colours and textures. Coordinates are metres from the anchor. |
 | `import_guide.txt` | The XY and elevation offsets, and the import and publishing steps. |
+| `add_details.py` | Optional. Writes name, address, application number and status onto the selected building. |
 | `*_position_check.shp` (+ shx, dbf, prj, cpg) | Optional. Already georeferenced, draws grey (a shapefile holds no materials). |
 
-In ArcGIS Pro: run **Import 3D Objects** on the `.dae` into a new 3D object layer in the same MGA zone,
-with the XY and elevation offsets shown after export. Then **Create 3D Object Scene Layer Content**
-and add the `.slpk` to ArcGIS Online.
+1. **Import 3D Objects** the `.dae` into an empty 3D Object feature class in the same MGA zone, with the offsets.
+2. **Create 3D Object Scene Layer Content** with output coordinate system WGS 1984.
+3. Upload the `.slpk` to ArcGIS Online and publish it.
 
 ## Status
 
-Tried in ArcGIS Pro with build 1: the multipatch shapefile showed no colours, and a `.dae` holding full
-MGA coordinates imported with distorted geometry (Pro rounded it to single precision). Build 2 writes
-local coordinates instead. **The build 2 import steps have not yet been confirmed in ArcGIS Pro.**
+Tried by the author in ArcGIS Pro 3.8.1: the build 2 `.dae` imports with clean geometry using
+Import 3D Objects, and an `.slpk` uploads to ArcGIS Online. Share As Web Layer failed for the imported
+layer. Final position, height and colours in a web scene are still to be confirmed.
+`add_details.py` has **not been run in ArcGIS Pro**.
 
 Automated tests use small synthetic blocks in headless Chrome: exported coordinates match an independent
 calculation within 2 mm, including after rounding the `.dae` to single precision.
@@ -51,4 +53,4 @@ calculation within 2 mm, including after rounding the `.dae` to single precision
 
 `node build.mjs` rebuilds (needs `esbuild`, `react`, `react-dom`). `node release.mjs [version]` archives the
 current app, raises the build number, sets the date and rebuilds.
-Tests: `python3 tests/make_samples.py && node tests/e2e.mjs && python3 tests/check.py && node tests/flow.mjs`
+Tests: `python3 tests/make_samples.py && node tests/e2e.mjs && python3 tests/check.py && node tests/flow.mjs && python3 tests/details.py`

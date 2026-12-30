@@ -139,11 +139,49 @@ export function collada(model: Model, p: Placement, modelName: string): string[]
 /** The three values ArcGIS Pro needs to put the .dae in place. */
 export const offsets = (p: Placement) => ({ xy: `${p.e.toFixed(3)} ${p.n.toFixed(3)}`, elevation: p.z.toFixed(3) });
 
+/** Pasted into the ArcGIS Pro Python window: writes the building details onto the one selected building. */
+export function detailsScript(info: Info) {
+  const values = { NAME: info.name, ADDRESS: info.address, APP_NO: info.appNo, STATUS: info.status };
+  return `# -*- coding: utf-8 -*-
+# 1. In ArcGIS Pro, select the ONE building you just imported.
+# 2. Open the Python window, paste this whole file and press Enter until it runs.
+import arcpy
+
+DETAILS = ${JSON.stringify(values)}
+
+def add_details():
+    active = arcpy.mp.ArcGISProject("CURRENT").activeMap
+    if active is None:
+        print("Open the map or scene that holds the building, then run this again.")
+        return
+    picked = []
+    for layer in active.listLayers():
+        if layer.isFeatureLayer and arcpy.Describe(layer).shapeType == "MultiPatch":
+            ids = layer.getSelectionSet()
+            if ids:
+                picked.append((layer, ids))
+    if len(picked) != 1 or len(picked[0][1]) != 1:
+        print("Select exactly one building, in one layer. Nothing was changed.")
+        return
+    layer = picked[0][0]
+    existing = [f.name.upper() for f in arcpy.ListFields(layer)]
+    for name in DETAILS:
+        if name not in existing:
+            arcpy.management.AddField(layer, name, "TEXT", field_length=120)
+    with arcpy.da.UpdateCursor(layer, list(DETAILS)) as rows:  # honours the selection
+        for row in rows:
+            rows.updateRow([DETAILS[name][:120] for name in DETAILS])
+    print("Details added to the selected building in " + layer.name)
+
+add_details()
+`;
+}
+
 export function guide(name: string, model: Model, p: Placement, crs: Crs, datum: string, build: string) {
   const [lat, lon] = unproject(p.e, p.n, crs), b = bounds(model, p);
   return `3D MODEL GEOLOCATOR - ArcGIS import guide
 ${build}
-NOT YET TESTED IN ARCGIS PRO. Check the position of your first import against the property boundary.
+Check the position and height of every building against the property boundary and terrain.
 
 Model                ${model.name} (${model.format}, ${model.triangles.toLocaleString('en-AU')} triangles)
 Coordinate system    EPSG:${crs.code} ${crs.name}
@@ -156,26 +194,34 @@ Grid convergence     ${gridConvergence(p.e, p.n, crs).toFixed(3)} degrees
 Extent min           ${b.lo.map(v => v.toFixed(3)).join('  ')}
 Extent max           ${b.hi.map(v => v.toFixed(3)).join('  ')}
 
-IMPORT THE BUILDING (colours and textures)
+IMPORT THE BUILDING (ArcGIS Pro)
    1. Unzip the whole package. Keep the textures folder, if there is one, beside the .dae file.
-   2. In ArcGIS Pro make a 3D object feature layer in a file geodatabase, coordinate system ${crs.name}.
-      Use a new, empty layer, so the offsets are read in that coordinate system.
-   3. Run Import 3D Objects (Data Management):
-        Input 3D Files       ${name}.dae
-        XY Offset            X ${offsets(p).xy.split(' ')[0]}   Y ${offsets(p).xy.split(' ')[1]}
-        Elevation Offset     ${offsets(p).elevation}
-        Scale Factor         leave blank
-        Rotation Angle       leave blank (rotation is already in the file)
-   4. Check the building sits on the property where you placed it.
+   2. Make an empty 3D Object feature class (first time only): Catalog > right-click a file geodatabase >
+      New > Feature Class > type 3D Object > ${crs.name}, vertical AHD.
+      Do NOT use a WGS 1984 layer here: the offsets below are MGA metres.
+   3. Run Import 3D Objects (Data Management). Not "Import 3D Files", which has no offsets.
+        Input 3D Files and Folders       ${name}.dae
+        Output 3D Object Feature Class   the class from step 2
+        Update Strategy                  Add All Models (when the class already holds buildings)
+        XY Offset                        X ${offsets(p).xy.split(' ')[0]}   Y ${offsets(p).xy.split(' ')[1]}
+        Elevation Offset                 ${offsets(p).elevation}
+        Scale Factor, Rotation Angle     leave blank (rotation is already in the file)
+   4. Check the position: ${name}_position_check.shp is already georeferenced and draws grey.
+      The imported building should sit exactly on it.
 
-   Do not expect the .dae to be georeferenced by itself: its coordinates are metres from the anchor.
+ADD THE BUILDING DETAILS (optional)
+   5. Select the imported building only. Open add_details.py in a text editor, copy it all,
+      paste it into the ArcGIS Pro Python window and press Enter until it runs.
 
 PUBLISH TO ARCGIS ONLINE
-   5. Run Create 3D Object Scene Layer Content on the layer to make an .slpk.
-   6. ArcGIS Online: Content > New item > Your device > the .slpk > create a hosted 3D layer.
+   6. Run Create 3D Object Scene Layer Content on the layer:
+        Output Coordinate System         WGS 1984 (GCS, not Web Mercator)
+        Geographic Transformation        the GDA2020 to WGS 1984 option, if offered
+      This packages every building in the layer.
+   7. ArcGIS Online: Content > New item > Your device > the .slpk > create a hosted 3D layer.
+   8. Add it to your web scene and check position, height and colours.
 
-GREY POSITION CHECK (optional)
-   ${name}_position_check.shp is already georeferenced. A shapefile cannot hold materials, so it draws grey.
+   Share As Web Layer failed in testing for the 3D object layer; use the .slpk upload above.
 ${model.missing.length ? '\nMISSING TEXTURES (those surfaces are untextured): ' + model.missing.join(', ') + '\n' : ''}`;
 }
 
@@ -186,6 +232,7 @@ export function packageZip(model: Model, p: Placement, crs: Crs, o: Options): { 
     { name: `${name}_position_check.shp`, parts: sf.shp }, { name: `${name}_position_check.shx`, parts: sf.shx }, { name: `${name}_position_check.dbf`, parts: [sf.dbf] },
     { name: `${name}_position_check.prj`, parts: [prj(crs, o.datum)] }, { name: `${name}_position_check.cpg`, parts: ['UTF-8'] },
     { name: `${name}.dae`, parts: chunk(collada(model, p, o.info.name || name)) },
+    { name: 'add_details.py', parts: [detailsScript(o.info)] },
     { name: 'import_guide.txt', parts: [guide(name, model, p, crs, o.datum, o.build)] },
     ...[...tex].map(([key, n]) => ({ name: `textures/${n}`, parts: [model.textures.get(texKey(key))!] })),
   ];
